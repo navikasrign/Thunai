@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="ta">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Thunai — Elder Voice Companion</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Tamil:wght@400;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <!-- Authentication Shell (shown when not logged in) -->
+  <div id="auth-shell" class="auth-shell" hidden>
+    <div class="auth-container">
+      <!-- Role Switcher -->
+      <div class="auth-role-bar" role="group" aria-label="Choose login role">
+        <button id="choose-senior-btn" type="button" class="btn btn-primary" aria-pressed="true">
+          <span class="material-symbols-outlined icon-filled" aria-hidden="true">elderly</span>
+          <span>Senior Login</span>
+        </button>
+        <button id="choose-family-btn" type="button" class="btn btn-outline" aria-pressed="false">
+          <span class="material-symbols-outlined icon-filled" aria-hidden="true">family_restroom</span>
+          <span>Family Login</span>
+        </button>
+      </div>
+
+      <!-- Clearly Labelled Demo Mode Box -->
+      <aside id="demo-mode-box" class="card card-demo-mode" aria-label="Demo mode credentials">
+        <div class="card-row-between">
+          <span class="pill pill-coming">Demo mode · No real SMS</span>
+        </div>
+        <div class="demo-accounts-grid">
+          <div class="demo-account-row">
+            <div>
+              <strong class="text-label-lg">Senior: Meenakshi</strong>
+              <p class="text-body-md text-muted tabular-nums">Phone: 9840012345 · PIN: 1234</p>
+            </div>
+            <button id="demo-fill-senior" type="button" class="btn btn-outline btn-compact">
+              Use Senior Demo
+            </button>
+          </div>
+          <div class="demo-account-row">
+            <div>
+              <strong class="text-label-lg">Family: Karthik</strong>
+              <p class="text-body-md text-muted">karthik@demo.com / demo1234</p>
+            </div>
+            <button id="demo-fill-family" type="button" class="btn btn-outline btn-compact">
+              Use Family Demo
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 1. Stitch Senior Login View (OTP first-time + Returning PIN + Demo mode fallback) -->
+      <section id="senior-login-view" class="auth-view" aria-label="Senior Login">
+        <header class="senior-login-header">
+          <h1 class="text-display-mobile">வணக்கம்</h1>
+          <p id="senior-login-subtitle" class="text-title-lg text-muted">உங்கள் தொலைபேசி எண்ணில் OTP பெறவும்</p>
+
+          <div id="senior-remembered-pill" class="pill pill-good" hidden>
+            <span class="material-symbols-outlined icon-filled" aria-hidden="true">verified_user</span>
+            <span id="senior-remembered-text">நினைவூட்டப்பட்ட சாதனம்</span>
+          </div>
+        </header>
+
+        <!-- Mode A: Senior Phone OTP (First login / new device) -->
+        <div id="senior-otp-section" class="senior-login-form">
+          <form id="senior-otp-send-form" class="senior-login-form" novalidate>
+            <div class="field-group">
+              <label for="senior-otp-phone" class="text-label-lg">தொலைபேசி எண் (Phone)</label>
+              <input
+                id="senior-otp-phone"
+                name="phone"
+                type="tel"
+                inputmode="tel"
+                autocomplete="tel"
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck="false"
+                placeholder="+91 98400 12345"
+                required
+                class="form-input tabular-nums"
+              >
+            </div>
+
+            <div id="senior-otp-error" class="status-banner is-error" role="alert" hidden></div>
+            <div id="senior-otp-status" class="status-banner" role="status" hidden></div>
+
+            <div id="recaptcha-senior-container"></div>
+
+            <button id="senior-send-otp-btn" type="submit" class="btn btn-primary btn-full btn-senior-submit">
+              OTP அனுப்பு (Send OTP)
+            </button>
+          </form>
+
+          <form id="senior-otp-verify-form" class="senior-login-form" hidden novalidate>
+            <div class="field-group">
+              <label for="senior-otp-code" class="text-label-lg">6-இலக்க OTP குறியீடு</label>
+              <input
+                id="senior-otp-code"
+                name="otp_code"
+                type="text"
+                inputmode="numeric"
+                autocomplete="one-time-code"
+                maxlength="6"
+                pattern="\d{6}"
+                placeholder="123456"
+                required
+                class="form-input tabular-nums"
+              >
+            </div>
+
+            <button id="senior-verify-otp-btn" type="submit" class="btn btn-primary btn-full btn-senior-submit">
+              OTP சரிபார்க்கவும்
+            </button>
+
+            <button id="senior-resend-otp-btn" type="button" class="btn btn-outline btn-full" disabled>
+              மீண்டும் அனுப்ப 30 விநாடிகள்...
+            </button>
+          </form>
+
+          <div class="senior-alt-actions">
+            <button id="senior-switch-to-pin-btn" type="button" class="btn btn-outline btn-full">
+              4-இலக்க PIN மூலம் உள்நுழைய
+            </button>
+            <button id="senior-demo-login-btn" type="button" class="btn btn-accent btn-full">
+              Demo mode login (Meenakshi · PIN 1234)
+            </button>
+          </div>
+        </div>
+
+        <!-- Mode B: Returning Senior 4-Digit PIN Keypad (Stitch match) -->
+        <div id="senior-pin-section" class="senior-login-form" hidden>
+          <div id="senior-pin-dots" class="pin-dots" role="status" aria-label="4-digit PIN progress">
+            <span class="pin-dot" data-pin-dot></span>
+            <span class="pin-dot" data-pin-dot></span>
+            <span class="pin-dot" data-pin-dot></span>
+            <span class="pin-dot" data-pin-dot></span>
+          </div>
+
+          <form id="senior-login-form" class="senior-login-form" novalidate>
+            <div class="field-group">
+              <label for="senior-phone" class="text-label-lg">தொலைபேசி எண் (Phone)</label>
+              <input
+                id="senior-phone"
+                name="phone"
+                type="tel"
+                inputmode="tel"
+                autocomplete="tel"
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck="false"
+                placeholder="9840012345"
+                required
+                class="form-input tabular-nums"
+              >
+            </div>
+
+            <div id="senior-login-error" class="status-banner is-error" role="alert" hidden></div>
+
+            <section aria-label="PIN keypad" class="pin-keypad">
+              <button type="button" class="keypad-key" data-pin-key="1">1</button>
+              <button type="button" class="keypad-key" data-pin-key="2">2</button>
+              <button type="button" class="keypad-key" data-pin-key="3">3</button>
+              <button type="button" class="keypad-key" data-pin-key="4">4</button>
+              <button type="button" class="keypad-key" data-pin-key="5">5</button>
+              <button type="button" class="keypad-key" data-pin-key="6">6</button>
+              <button type="button" class="keypad-key" data-pin-key="7">7</button>
+              <button type="button" class="keypad-key" data-pin-key="8">8</button>
+              <button type="button" class="keypad-key" data-pin-key="9">9</button>
+              <div aria-hidden="true"></div>
+              <button type="button" class="keypad-key" data-pin-key="0">0</button>
+              <button type="button" id="senior-pin-backspace" class="keypad-key keypad-backspace" aria-label="Backspace">
+                <span class="material-symbols-outlined" aria-hidden="true" style="font-size: 34px;">backspace</span>
+              </button>
+            </section>
+
+            <button id="senior-login-submit" type="submit" class="btn btn-primary btn-full btn-senior-submit">
+              உள்ளே செல்
+            </button>
+
+            <div class="senior-alt-actions">
+              <button id="senior-switch-to-otp-btn" type="button" class="btn btn-outline btn-full">
+                OTP மூலம் உள்நுழைய (புதிய சாதனம்)
+              </button>
+              <button id="senior-forget-device-btn" type="button" class="senior-help-link" hidden>
+                வேறு எண் பயன்படுத்த (Forget device)
+              </button>
+            </div>
+
+            <button id="senior-help-btn" type="button" class="senior-help-link">
+              உதவி வேண்டுமா? குடும்பத்தினரை அழைக்கவும்
+            </button>
+            <p id="senior-help-msg" class="text-body-md text-muted" style="text-align:center;" hidden>
+              உங்கள் 4-இலக்க PIN எண்ணை உங்கள் குடும்பத்தினரிடம் கேட்கவும் (Demo PIN: 1234).
+            </p>
+          </form>
+        </div>
+      </section>
+
+      <!-- 2. Stitch Family Login & Sign-up View -->
+      <section id="family-login-view" class="auth-view" aria-label="Family Login" hidden>
+        <header class="family-auth-header">
+          <div class="header-title-row">
+            <span class="brand-badge" style="width:44px;height:44px;border:2px solid var(--accent);" aria-hidden="true">
+              <span class="material-symbols-outlined icon-filled">spa</span>
+            </span>
+            <span class="text-headline-lg">Thunai</span>
+          </div>
+
+          <div class="lang-toggle" role="group" aria-label="Language">
+            <button type="button" class="lang-btn is-active" data-family-lang="en" aria-pressed="true">English</button>
+            <button type="button" class="lang-btn" data-family-lang="ta" aria-pressed="false">தமிழ்</button>
+          </div>
+        </header>
+
+        <!-- Segmented Mode Tabs: Log in / Sign up -->
+        <div class="auth-mode-tabs" role="tablist" aria-label="Authentication mode">
+          <button type="button" role="tab" id="tab-family-login" class="auth-mode-tab is-active" aria-selected="true">Log in</button>
+          <button type="button" role="tab" id="tab-family-signup" class="auth-mode-tab" aria-selected="false">Sign up</button>
+        </div>
+
+        <form id="family-auth-form" class="card card-elevated auth-form-card" novalidate>
+          <!-- Sign-up only fields -->
+          <div id="family-signup-fields" class="signup-fields" hidden>
+            <div class="field-group">
+              <label id="lbl-family-name" for="family-auth-name" class="text-label-lg">Name</label>
+              <input id="family-auth-name" name="name" type="text" autocomplete="name" placeholder="Karthik Sundaram" class="form-input">
+            </div>
+
+            <div class="field-group">
+              <label id="lbl-relationship" for="family-relationship" class="text-label-lg">Relationship to the senior</label>
+              <select id="family-relationship" name="relationship" class="form-input">
+                <option value="son">Son</option>
+                <option value="daughter">Daughter</option>
+                <option value="grandchild">Grandchild</option>
+                <option value="caregiver">Caregiver</option>
+              </select>
+            </div>
+
+            <div class="field-group">
+              <label id="lbl-senior-name" for="signup-senior-name" class="text-label-lg">Senior’s name (creates senior account)</label>
+              <input id="signup-senior-name" name="senior_name" type="text" placeholder="Lakshmi Amma" class="form-input">
+            </div>
+
+            <div class="field-group">
+              <label id="lbl-senior-phone" for="signup-senior-phone" class="text-label-lg">Senior’s phone number</label>
+              <input id="signup-senior-phone" name="senior_phone" type="tel" inputmode="tel" placeholder="9840099887" class="form-input tabular-nums">
+            </div>
+
+            <div class="field-group">
+              <label id="lbl-link-code" for="family-link-code" class="text-label-lg">Or enter an existing 6-digit link code (optional)</label>
+              <input id="family-link-code" name="link_code" type="text" inputmode="numeric" maxlength="6" placeholder="Leave blank to generate new code + PIN" class="form-input tabular-nums">
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label id="lbl-email" for="family-auth-email" class="text-label-lg">Email</label>
+            <input
+              id="family-auth-email"
+              name="email"
+              type="email"
+              autocomplete="email"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+              placeholder="karthik@demo.com"
+              required
+              class="form-input"
+            >
+          </div>
+
+          <div class="field-group">
+            <label id="lbl-password" for="family-auth-password" class="text-label-lg">Password</label>
+            <div class="password-wrap">
+              <input
+                id="family-auth-password"
+                name="password"
+                type="password"
+                autocomplete="current-password"
+                placeholder="••••••••"
+                required
+                class="form-input password-input"
+              >
+              <button type="button" id="toggle-family-pw" class="password-toggle" aria-pressed="false" aria-label="Show password">
+                <span id="family-pw-icon" class="material-symbols-outlined" aria-hidden="true">visibility</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="family-auth-error" class="status-banner is-error" role="alert" hidden></div>
+
+          <button id="family-auth-submit" type="submit" class="btn btn-primary btn-full btn-keepsake">
+            Log in
+          </button>
+        </form>
+
+        <!-- Post-Signup Generated Code + PIN Card -->
+        <article id="signup-success-card" class="card card-urgent-alert" style="background: var(--surface-low); border-color: var(--primary);" hidden>
+          <h2 class="text-title-lg" style="color: var(--primary);">Senior account created &amp; linked</h2>
+          <p class="text-body-md">Share these credentials with your parent to log in on their phone (no SMS sent):</p>
+          <p class="text-title-lg tabular-nums">6-digit Link Code: <strong id="generated-link-code"></strong></p>
+          <p class="text-title-lg tabular-nums">4-digit Senior PIN: <strong id="generated-senior-pin"></strong></p>
+          <button id="continue-after-signup" type="button" class="btn btn-primary btn-full">
+            Continue to Family Dashboard
+          </button>
+        </article>
+
+        <footer class="card card-privacy">
+          <span class="material-symbols-outlined icon-filled" style="color: var(--primary); font-size: 26px; flex-shrink: 0;" aria-hidden="true">lock</span>
+          <p id="lbl-privacy-footer" class="text-body-md">You will see wellbeing trends, never conversations.</p>
+        </footer>
+      </section>
+    </div>
+  </div>
+
+  <!-- Authenticated Application Shell -->
+  <div id="app-shell" class="app-shell" hidden>
+    <!-- Persistent Top Bar with Role-Filtered Navigation -->
+    <div class="top-chrome">
+      <div class="top-chrome-inner">
+        <div class="top-brand-row">
+          <a href="/" class="brand-mark" id="brand-home-link">
+            <span class="brand-badge" aria-hidden="true">
+              <span class="material-symbols-outlined icon-filled">spa</span>
+            </span>
+            <span class="brand-text">துணை · Thunai</span>
+          </a>
+
+          <div class="top-utility-actions">
+            <button id="reset-demo-btn" type="button" class="btn btn-outline btn-compact">
+              <span class="material-symbols-outlined icon-filled" aria-hidden="true">restart_alt</span>
+              <span>Reset demo</span>
+            </button>
+            <button id="logout-btn" type="button" class="btn btn-outline btn-compact">
+              <span class="material-symbols-outlined icon-filled" aria-hidden="true">logout</span>
+              <span id="logout-label">Log out</span>
+            </button>
+          </div>
+        </div>
+
+        <nav class="tab-nav" aria-label="Primary navigation">
+          <a href="/talk" class="tab-link" data-nav-route="talk">
+            <span class="material-symbols-outlined icon-filled" aria-hidden="true">mic</span>
+            <span>Talk</span>
+          </a>
+          <a href="/family" class="tab-link" data-nav-route="family">
+            <span class="material-symbols-outlined icon-filled" aria-hidden="true">favorite</span>
+            <span>Family</span>
+            <span id="family-alert-dot" class="nav-alert-badge" hidden>1</span>
+          </a>
+          <a href="/memory-keeper" class="tab-link" data-nav-route="memory-keeper">
+            <span class="material-symbols-outlined icon-filled" aria-hidden="true">auto_stories</span>
+            <span>Memory Keeper</span>
+          </a>
+          <a href="/circles" class="tab-link" data-nav-route="circles">
+            <span class="material-symbols-outlined icon-filled" aria-hidden="true">groups</span>
+            <span>Circles</span>
+          </a>
+        </nav>
+      </div>
+    </div>
+
+    <!-- Screen Views (rendered cleanly from SQLite API) -->
+    <div id="view-root" class="view-root" aria-live="polite">
+      <!-- Talk Screen (Senior Only) -->
+      <section id="screen-talk" class="screen screen-talk" data-screen="talk" aria-label="Talk" hidden>
+        <header class="screen-header screen-header-talk">
+          <div class="header-title-row">
+            <span class="header-avatar" aria-hidden="true">
+              <span class="material-symbols-outlined icon-filled">spa</span>
+            </span>
+            <h1 id="talk-greeting" class="text-display-mobile">வணக்கம் மீனாட்சி அம்மா</h1>
+          </div>
+          <div class="card-row-between">
+            <p id="talk-disclosure" class="text-body-md text-muted">இது ஒரு AI துணை</p>
+            <span id="offline-demo-badge" class="pill-offline-demo" hidden>offline demo</span>
+          </div>
+        </header>
+
+        <div id="talk-status-banner" class="status-banner" role="status" hidden></div>
+
+        <main id="talk-feed" class="screen-main talk-feed" aria-label="Conversation"></main>
+
+        <footer class="sticky-dock talk-dock">
+          <div class="talk-dock-inner">
+            <div class="mic-stage">
+              <button
+                id="mic-button"
+                type="button"
+                class="mic-button"
+                aria-pressed="false"
+                aria-label="பேச அழுத்தவும்"
+              >
+                <span id="mic-icon" class="material-symbols-outlined icon-filled" aria-hidden="true">mic</span>
+              </button>
+              <div class="mic-caption-wrap">
+                <span id="mic-label" class="text-title-lg">பேச அழுத்தவும்</span>
+                <span id="mic-timer" class="text-body-md text-muted tabular-nums" hidden>0:00</span>
+              </div>
+            </div>
+
+            <form id="text-backup-form" class="text-backup-form" autocomplete="off">
+              <label for="text-backup-input" class="sr-only">Type a message in Tamil or English</label>
+              <input
+                id="text-backup-input"
+                type="text"
+                class="text-backup-input"
+                placeholder="தட்டச்சு..."
+                maxlength="500"
+              >
+              <button id="text-send-btn" type="submit" class="btn btn-primary text-send-btn" aria-label="அனுப்பு">
+                <span class="material-symbols-outlined icon-filled" aria-hidden="true">send</span>
+                <span class="send-btn-label">அனுப்பு</span>
+              </button>
+            </form>
+          </div>
+        </footer>
+      </section>
+
+      <!-- Family Screen (Family Only) -->
+      <section id="screen-family" class="screen screen-family" data-screen="family" aria-label="Family" hidden>
+        <header class="screen-header">
+          <div class="card-row-between">
+            <div class="header-title-row">
+              <span class="header-avatar" aria-hidden="true">
+                <span class="material-symbols-outlined icon-filled">spa</span>
+              </span>
+              <div class="header-stack">
+                <h1 id="family-name" class="text-headline-lg">Meenakshi Amma</h1>
+                <p id="family-location" class="text-body-md text-muted">Family view · Chennai</p>
+              </div>
+            </div>
+            <span id="family-link-code-pill" class="pill pill-good tabular-nums" hidden>Link: 482910</span>
+          </div>
+        </header>
+
+        <!-- Optional Family Phone Verification Banner (OTP) -->
+        <section id="family-phone-verify-card" class="card card-elevated family-phone-card" aria-label="Optional phone verification" hidden>
+          <div class="card-row-between">
+            <div class="header-stack">
+              <h2 class="text-title-lg">Verify your phone (optional)</h2>
+              <p class="text-body-md text-muted">Add a verified phone number with OTP for urgent alerts.</p>
+            </div>
+            <button id="family-phone-skip-btn" type="button" class="btn btn-outline btn-compact">Skip</button>
+          </div>
+
+          <form id="family-otp-send-form" class="text-backup-form" novalidate>
+            <label for="family-otp-phone" class="sr-only">Phone number</label>
+            <input
+              id="family-otp-phone"
+              type="tel"
+              inputmode="tel"
+              autocomplete="tel"
+              placeholder="+91 98400 12345"
+              class="form-input tabular-nums"
+            >
+            <button id="family-send-otp-btn" type="submit" class="btn btn-primary" style="flex-shrink:0;">
+              Verify phone
+            </button>
+          </form>
+
+          <form id="family-otp-verify-form" class="signup-fields" hidden novalidate>
+            <div class="text-backup-form">
+              <label for="family-otp-code" class="sr-only">6-digit OTP</label>
+              <input
+                id="family-otp-code"
+                type="text"
+                inputmode="numeric"
+                autocomplete="one-time-code"
+                maxlength="6"
+                placeholder="6-digit OTP"
+                class="form-input tabular-nums"
+              >
+              <button id="family-confirm-otp-btn" type="submit" class="btn btn-primary" style="flex-shrink:0;">
+                Confirm OTP
+              </button>
+            </div>
+            <button id="family-resend-otp-btn" type="button" class="btn btn-outline btn-compact" disabled>
+              மீண்டும் அனுப்ப 30 விநாடிகள்...
+            </button>
+          </form>
+
+          <div id="family-otp-error" class="status-banner is-error" role="alert" hidden></div>
+          <div id="family-otp-status" class="status-banner" role="status" hidden></div>
+          <div id="recaptcha-family-container"></div>
+        </section>
+
+        <main id="family-main" class="screen-main family-main"></main>
+      </section>
+
+      <!-- Memory Keeper Screen (Senior & Family) -->
+      <section id="screen-memory-keeper" class="screen screen-memories" data-screen="memory-keeper" aria-label="Memory Keeper" hidden>
+        <header class="screen-header">
+          <div class="header-title-row">
+            <span class="header-avatar" aria-hidden="true">
+              <span class="material-symbols-outlined icon-filled">auto_stories</span>
+            </span>
+            <div class="header-stack">
+              <h1 class="text-headline-lg">Memory Keeper</h1>
+              <p id="memories-subtitle" class="text-body-md text-muted">Meenakshi Amma’s life stories</p>
+            </div>
+          </div>
+        </header>
+
+        <main id="memories-main" class="screen-main memories-grid"></main>
+
+        <footer class="sticky-dock keepsake-dock">
+          <div class="keepsake-dock-inner">
+            <button id="keepsake-btn" type="button" class="btn btn-primary btn-keepsake" aria-pressed="false">
+              <span id="keepsake-icon" class="material-symbols-outlined icon-filled" aria-hidden="true">menu_book</span>
+              <span id="keepsake-label">Download keepsake book</span>
+            </button>
+          </div>
+        </footer>
+      </section>
+
+      <!-- Circles Screen (Family Only) -->
+      <section id="screen-circles" class="screen screen-circles" data-screen="circles" aria-label="Circles" hidden>
+        <header class="screen-header">
+          <div class="header-title-row">
+            <span class="header-avatar" aria-hidden="true">
+              <span class="material-symbols-outlined icon-filled">groups</span>
+            </span>
+            <div class="header-stack">
+              <h1 class="text-headline-lg">Circles</h1>
+              <p class="text-body-md text-muted">Peer groups &amp; local helpers</p>
+            </div>
+          </div>
+        </header>
+
+        <main id="circles-main" class="screen-main circles-grid"></main>
+      </section>
+    </div>
+  </div>
+
+  <script src="/static/firebase_otp.js" defer></script>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
